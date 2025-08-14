@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Voice AI Agent Test</title>
+    <script src="https://media.twiliocdn.com/sdk/js/client/v1.13/twilio.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            margin: 20px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .status.success { background: #d4edda; color: #155724; }
+        .status.error { background: #f8d7da; color: #721c24; }
+        .status.info { background: #d1ecf1; color: #0c5460; }
+        input {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 AI Voice Agent Test</h1>
+        
+        <div>
+            <label>Backend URL:</label>
+            <input type="text" id="backendUrl" value="[BACKEND_URL]">
+        </div>
+        
+        <div>
+            <label>Number to call:</label>
+            <input type="text" id="phoneNumber" value="[PHONE_NUMBER]">
+        </div>
+        
+        <div>
+            <button id="setupBtn" onclick="setupDevice()">Setup Device</button>
+            <button id="callBtn" onclick="makeCall()" >Make Call</button>
+            <button id="hangupBtn" onclick="hangupCall()" disabled>Hang Up</button>
+        </div>
+        
+        <div id="status" class="status info">
+            Click "Setup Device" first to initialize Twilio Client
+        </div>
+        
+        <div id="logs" style="margin-top: 20px; font-family: monospace; font-size: 12px; background: #f8f9fa; padding: 10px; border-radius: 5px; max-height: 300px; overflow-y: auto;">
+            <div>Logs will appear here...</div>
+        </div>
+    </div>
+
+    <script>
+        let device = null;
+        let currentConnection = null;
+        
+        function log(message) {
+            const logs = document.getElementById('logs');
+            const timestamp = new Date().toLocaleTimeString();
+            logs.innerHTML += `<div>[${timestamp}] ${message}</div>`;
+            logs.scrollTop = logs.scrollHeight;
+        }
+        
+        function updateStatus(message, type = 'info') {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = `status ${type}`;
+        }
+        
+        async function setupDevice() {
+            try {
+                const backendUrl = document.getElementById('backendUrl').value;
+                if (!backendUrl) {
+                    updateStatus('Please enter backend URL', 'error');
+                    return;
+                }
+                
+                updateStatus('Getting token...', 'info');
+                log('Fetching token from backend...');
+                
+                const response = await fetch(`${backendUrl}/token?client_name=voice-ai-agent`, {
+                    headers: {
+                        'ngrok-skip-browser-warning': 'true'
+                    }
+                });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                
+                const data = await response.json();
+                const token = data.token;
+                
+                log('Token received, setting up Twilio Device...');
+                
+                // Setup Twilio Device
+                Twilio.Device.setup(token);
+                
+                Twilio.Device.ready(function() {
+                    log('Twilio Device is ready');
+                    updateStatus('Device ready! You can now make calls.', 'success');
+                    document.getElementById('setupBtn').disabled = true;
+                    document.getElementById('callBtn').disabled = false;
+                });
+                
+                Twilio.Device.error(function(error) {
+                    log(`Device error: ${error.message}`);
+                    updateStatus(`Device error: ${error.message}`, 'error');
+                });
+                
+                Twilio.Device.connect(function(connection) {
+                    log('Call connected');
+                    updateStatus('Call connected', 'success');
+                    currentConnection = connection;
+                    document.getElementById('callBtn').disabled = true;
+                    document.getElementById('hangupBtn').disabled = false;
+                });
+                
+                Twilio.Device.disconnect(function(connection) {
+                    log('Call disconnected');
+                    updateStatus('Call ended', 'info');
+                    currentConnection = null;
+                    document.getElementById('callBtn').disabled = false;
+                    document.getElementById('hangupBtn').disabled = true;
+                });
+                
+                Twilio.Device.cancel(function(connection) {
+                    log('Call cancelled');
+                    updateStatus('Call cancelled', 'info');
+                    currentConnection = null;
+                    document.getElementById('callBtn').disabled = false;
+                    document.getElementById('hangupBtn').disabled = true;
+                });
+                
+            } catch (error) {
+                log(`Setup error: ${error.message}`);
+                updateStatus(`Setup failed: ${error.message}`, 'error');
+            }
+        }
+        
+        async function makeCall() {
+            const phoneNumber = document.getElementById('phoneNumber').value;
+            if (!phoneNumber) {
+                updateStatus('Please enter a phone number', 'error');
+                return;
+            }
+            
+            const backendUrl = document.getElementById('backendUrl').value;
+            
+            try {
+                log(`Making call to ${phoneNumber} via API...`);
+                updateStatus('Making call...', 'info');
+                
+                const response = await fetch(`${backendUrl}/make-call`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'ngrok-skip-browser-warning': 'true'
+                    },
+                    body: JSON.stringify({
+                        to: phoneNumber
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                
+                const result = await response.json();
+                log(`Call initiated: ${result.call_sid}`);
+                updateStatus(`Call initiated to ${phoneNumber}`, 'success');
+                
+            } catch (error) {
+                log(`Call error: ${error.message}`);
+                updateStatus(`Call failed: ${error.message}`, 'error');
+            }
+        }
+        
+        function hangupCall() {
+            if (currentConnection) {
+                log('Hanging up call...');
+                currentConnection.disconnect();
+            }
+        }
+        
+        window.addEventListener('load', function() {
+            log('Page loaded');
+        });
+    </script>
+</body>
+</html>
